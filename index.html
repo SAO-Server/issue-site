@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>问题后台 · 刀剑神域·誓约</title>
+<style>
+:root{--ink:#1f2328;--ink2:#59636e;--ink3:#8a929b;--bg:#fff;--alt:#f6f8fa;--rule:#d1d9e0;--rule2:#e7ebef;--navy:#0d1424;
+  --link:#0969da;--bad:#cf222e;--warn:#9a6700;--ok:#1a7f37}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.55 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+header{background:var(--navy);color:#c9d4e6;display:flex;align-items:center;gap:14px;padding:0 20px;height:76px}
+header img{height:62px;width:auto}
+header .name{font-size:15px;color:#e8eef8;font-weight:600}
+header .sp{flex:1}
+header button{all:unset;cursor:pointer;color:#9fb0cc;font-size:12px}header button:hover{color:#fff}
+.wrap{max-width:960px;margin:0 auto;padding:16px 20px 50px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--rule);margin-bottom:12px}
+.tabs button{all:unset;cursor:pointer;padding:8px 12px 10px;color:var(--ink2);border-bottom:2px solid transparent;margin-bottom:-1px;font-size:15px}
+.tabs button b{font-weight:600;color:var(--ink);margin-left:4px}
+.tabs button[aria-pressed=true]{color:var(--ink);font-weight:600;border-color:#fd8c73}
+.tabs button:focus-visible{outline:2px solid var(--link)}
+.hint{color:var(--ink3);font-size:13px;margin:-4px 0 12px}
+.tool{display:flex;gap:8px;margin-bottom:10px}
+.tool input,.tool select,.tool button{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:6px;padding:0 10px;height:34px;background:#fff}
+.tool input{flex:1;min-width:0}
+.tool button{background:var(--alt);cursor:pointer}
+ul{list-style:none;margin:0;padding:0;border:1px solid var(--rule);border-radius:6px}
+li{border-bottom:1px solid var(--rule2)}li:last-child{border-bottom:0}
+.row{display:flex;gap:16px;padding:11px 14px;cursor:pointer;align-items:baseline}
+.row:hover{background:var(--alt)}
+.main{flex:1;min-width:0}
+.title{font-weight:600}
+.sev{display:inline-block;font-size:12px;font-weight:600;color:#fff;background:var(--bad);border-radius:3px;padding:0 6px;margin-right:6px;vertical-align:1px}
+.sev.mid{background:var(--warn)}
+.peek{color:var(--ink3);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side{flex:none;text-align:right;color:var(--ink2);font-size:13px;white-space:nowrap}
+.side .many{color:var(--bad);font-weight:600}
+.open .row{background:var(--alt)}
+.more{padding:2px 14px 14px 14px;background:var(--alt)}
+.more .text{white-space:pre-wrap;background:#fff;border:1px solid var(--rule2);border-radius:6px;padding:10px 12px;margin-bottom:10px}
+.more .facts{color:var(--ink2);font-size:13px;margin-bottom:10px}
+.more .facts span{margin-right:14px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.acts button{font:inherit;font-size:13px;height:30px;padding:0 12px;border:1px solid var(--rule);border-radius:6px;background:#fff;color:var(--ink);cursor:pointer}
+.acts button:hover{background:var(--alt)}
+.acts button.bad{color:var(--bad)}
+.acts .msg{color:var(--ink3);font-size:13px}
+.go{margin-left:auto;font-size:13px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1f2328;color:#fff;padding:8px 16px;border-radius:6px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}#toast.show{opacity:1}
+.empty{padding:34px;text-align:center;color:var(--ink3)}
+.foot{margin-top:12px;color:var(--ink3);font-size:13px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.foot button{all:unset;cursor:pointer;color:var(--link)}
+.login{max-width:520px;margin:60px auto;line-height:1.75;font-size:15px}
+.login h1{font-size:20px;margin:0 0 10px}
+.login ol{padding-left:20px;color:var(--ink2)}
+.login input{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--rule);border-radius:6px;margin:8px 0}
+.login button{font:inherit;padding:6px 18px;border-radius:6px;border:1px solid #1f883d;background:#1f883d;color:#fff;cursor:pointer;font-weight:600}
+.login .err{color:var(--bad)}.login small{color:var(--ink3)}
+@media (max-width:640px){header{height:64px;padding:0 14px}header img{height:52px}header #who{display:none}.wrap{padding:12px 12px 40px}
+ .tabs button{padding:8px 8px 10px;font-size:14px}.row{flex-direction:column;gap:2px}.main{width:100%}.side{text-align:left}.tool select{max-width:120px}}
+</style>
+</head>
+<body>
+<header><img src="logo.webp" alt="刀剑神域 誓约"><span class="name">问题后台</span><span class="sp"></span><span id="who"></span><button id="out" hidden>退出</button></header>
+<div class="wrap" id="app"></div>
+<script>
+const ORG="SAO-Server",EXCLUDE=/^(fkm-|\.github|bot-qq-support-agent$|release-pipelines$|issue-site$)/,PREFIX="[反馈]",KEY="saooath-issue-token";
+const AREA={"feedback-inbox":"未分类","sao-mod-combat":"战斗","sao-mod-compat":"兼容","sao-mod-encounters":"遭遇战","sao-mod-pack-ui":"界面","sao-mod-presentation":"画面表现","sao-mod-saodg":"地牢","sao-mod-source-index":"图鉴","sao-pack-oath":"整合包/启动器","sao-tauitems":"物品","SAOMOD":"主模组","SAOMOD-REWRITE":"主模组"};
+const TABS=[
+ ["todo","没人管",r=>r.st==="open"&&!r.assignee,"还没人认领的问题。严重的、被报多的排前面。"],
+ ["mine","我的",r=>r.st==="open"&&!!me&&r.assignee===me,"记在你名下、还没修好的。"],
+ ["doing","在修",r=>r.st==="open"&&!!r.assignee,"已经有人负责的问题。"],
+ ["fixed","修好了",r=>r.st==="fixed","已经关闭并修复。"],
+ ["no","不修",r=>r.st==="no","决定不修，或者和别的问题重复。"],
+ ["all","全部",r=>true,""]];
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const demo=new URLSearchParams(location.search).has("demo");
+let me="",rows=[],tab="todo",q="",area="",showDev=false,opened="";
+
+function login(err){
+  $("#out").hidden=true;$("#who").textContent="";
+  $("#app").innerHTML=`<div class="login"><h1>登录</h1>
+  <p>这里的问题都存在 GitHub 上。第一次用要一个 GitHub 钥匙（令牌），一分钟弄好：</p>
+  <ol><li>点 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">这里新建</a>，名字随便写</li>
+  <li>「Resource owner」选 <b>${ORG}</b>，「Repository access」选 <b>All repositories</b></li>
+  <li>「Permissions」里找到 <b>Issues</b>，选 <b>Read and write</b>（只想看就选 Read-only），点最下面的生成，复制那串字</li></ol>
+  <input id="tk" type="password" placeholder="粘贴到这里" autocomplete="off">
+  ${err?`<p class="err">${esc(err)}</p>`:""}
+  <button id="go">进入</button><br><small>只存在这台电脑上，下次打开不用再填。</small></div>`;
+  $("#go").onclick=()=>{const t=$("#tk").value.trim();if(t){localStorage.setItem(KEY,t);load()}};
+  $("#tk").onkeydown=e=>{if(e.key==="Enter")$("#go").click()};
+}
+async function gh(path,token,method="GET",body){
+  const r=await fetch("https://api.github.com"+path,{method,body:body&&JSON.stringify(body),headers:{Accept:"application/vnd.github+json",Authorization:"Bearer "+token,"X-GitHub-Api-Version":"2022-11-28"}});
+  if(method!=="GET"&&(r.status===403||r.status===404))throw new Error("这把钥匙只能看，不能改。想在这里改，重新建一把选 Read and write 的。");
+  if(r.status===401)throw new Error("钥匙不对或者过期了，重新粘贴一个。");
+  if(r.status===403||r.status===422)throw new Error("这把钥匙看不了 "+ORG+" 的问题，检查第 2、3 步。");
+  if(!r.ok)throw new Error("GitHub 暂时连不上（"+r.status+"），等一下点刷新。");
+  return r.json();
+}
+async function fetchAll(token){
+  const u=await gh("/user",token);me=u.login;$("#who").textContent=me+"　";
+  const out=[];
+  for(let p=1;p<=10;p++){const d=await gh(`/search/issues?q=${encodeURIComponent(`org:${ORG} is:issue`)}&sort=updated&order=desc&per_page=100&page=${p}`,token);out.push(...d.items);if(d.items.length<100)break}
+  return out;
+}
+function shape(i){
+  const repo=i.repository_url.split("/").pop(),body=i.body||"",labels=(i.labels||[]).map(l=>l.name);
+  const fb=i.title.startsWith(PREFIX);
+  const from=!fb?"开发组自己开的":(body.includes("qq-support-feedback:")?"阿尔戈转来":"大肥鱼转来");
+  const sl=labels.find(l=>/^(p0|p1|严重)$/i.test(l));
+  let st="open";if(i.state==="closed")st=i.state_reason==="not_planned"||labels.some(l=>/duplicate|重复/i.test(l))?"no":"fixed";
+  const text=body.replace(/<!--[\s\S]*?-->/g,"").replace(/^来源[^\n]*\n/,"").replace(/^ {4}/gm,"").trim();
+  return {id:repo+"#"+i.number,repo,num:i.number,url:i.html_url,title:fb?i.title.slice(PREFIX.length).trim():i.title,fb,from,
+    sev:sl?(/p0|严重/i.test(sl)?2:1):0,area:AREA[repo]||repo,st,reports:Math.max(+(body.match(/<!--\s*reports:\s*(\d+)\s*-->/)||[])[1]||1,1+((i.reactions&&i.reactions["+1"])||0)),
+    labels,assignee:i.assignee?.login||"",created:i.created_at,updated:i.updated_at,closed:i.closed_at,text};
+}
+const ago=t=>{const s=(Date.now()-new Date(t))/1e3;if(s<3600)return Math.max(1,s/60|0)+" 分钟前";if(s<86400)return(s/3600|0)+" 小时前";if(s<86400*30)return(s/86400|0)+" 天前";const d=new Date(t);return`${d.getMonth()+1}月${d.getDate()}日`};
+const day=t=>{const d=new Date(t);return`${d.getMonth()+1}月${d.getDate()}日`};
+
+function view(){
+  const pool=rows.filter(r=>(showDev||r.fb)&&(!area||r.area===area)&&(!q||(r.title+" "+r.text+" "+r.num).toLowerCase().includes(q.toLowerCase())));
+  const T=TABS.find(t=>t[0]===tab);
+  let list=pool.filter(T[2]);
+  if(tab==="todo")list.sort((a,b)=>b.sev-a.sev||b.reports-a.reports||(a.created<b.created?1:-1));
+  else list.sort((a,b)=>a.updated<b.updated?1:-1);
+  const areas=[...new Set(rows.filter(r=>showDev||r.fb).map(r=>r.area))].sort();
+  $("#app").innerHTML=`<div class="tabs">${TABS.map(([k,l,f])=>`<button data-k="${k}" aria-pressed="${tab===k}">${l}<b>${pool.filter(f).length}</b></button>`).join("")}</div>
+  ${T[3]?`<p class="hint">${T[3]}</p>`:""}
+  <div class="tool"><input type="search" id="q" placeholder="搜问题，比如：传送石" value="${esc(q)}">
+   <select id="area"><option value="">全部模块</option>${areas.map(a=>`<option ${a===area?"selected":""}>${esc(a)}</option>`).join("")}</select>
+   <button id="re">刷新</button></div>
+  <ul>${list.length?list.map(r=>{const isOpen=opened===r.id;
+   const when=r.st==="fixed"?day(r.closed||r.updated)+"修好":r.st==="no"?day(r.closed||r.updated)+"关闭":ago(r.created);
+   return `<li class="${isOpen?"open":""}" data-id="${esc(r.id)}"><div class="row">
+    <div class="main"><div class="title">${r.sev?`<span class="sev ${r.sev===1?"mid":""}">${r.sev===2?"严重":"较急"}</span>`:""}${esc(r.title)}</div>
+    ${isOpen?"":`<div class="peek">${esc(r.text.split("\n")[0])}</div>`}</div>
+    <div class="side">${esc(r.area)} · ${r.reports>1?`<span class="many">${r.reports} 人报过</span> · `:""}${when}</div></div>
+    ${isOpen?`<div class="more"><div class="text">${esc(r.text)||"（没有更多描述）"}</div>
+     <div class="facts"><span>${r.from}</span><span>${day(r.created)}收到</span><span>负责人：${r.assignee?esc(r.assignee):"还没有"}</span><span>${esc(r.repo)} #${r.num}</span></div>
+     <div class="acts">${r.st==="open"?`${r.assignee&&r.assignee===me?"":`<button data-a="take">我来修</button>`}${r.sev===2?"":`<button data-a="sev" class="bad">标为严重</button>`}<button data-a="fixed">修好了</button><button data-a="no">不修</button>`:`<button data-a="reopen">重新打开</button>`}<span class="msg" id="msg"></span>
+     <a class="go" href="${esc(r.url)}" target="_blank" rel="noopener">在 GitHub 打开 ↗</a></div></div>`:""}</li>`}).join("")
+   :`<li class="empty">${q||area?"没找到。换个词试试。":tab==="todo"?"没有没人管的问题。":"这里是空的。"}</li>`}</ul>
+  <div class="foot"><span>${window.loadedAt?"数据读取于 "+loadedAt.toLocaleTimeString("zh-CN",{hour12:false,hour:"2-digit",minute:"2-digit"}):""}</span>
+   <button id="dev">${showDev?"只看玩家反馈":"也显示开发组自己开的"}</button></div>`;
+  $("#q").oninput=e=>{q=e.target.value;const p=e.target.selectionStart;view();const el=$("#q");el.focus();el.setSelectionRange(p,p)};
+  $("#area").onchange=e=>{area=e.target.value;view()};
+  $("#re").onclick=load;
+  $("#dev").onclick=()=>{showDev=!showDev;view()};
+  document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{tab=b.dataset.k;opened="";view()});
+  document.querySelectorAll("li[data-id] .row").forEach(el=>el.onclick=()=>{const id=el.parentNode.dataset.id;opened=opened===id?"":id;view()});
+  document.querySelectorAll(".acts button").forEach(b=>b.onclick=()=>act(b.dataset.a,rows.find(r=>r.id===opened)));
+}
+async function act(a,r){
+  const msg=$("#msg");msg.textContent="正在保存…";
+  const path=`/repos/${ORG}/${r.repo}/issues/${r.num}`,t=localStorage.getItem(KEY);
+  const next={take:{assignee:me||"你"},sev:{sev:2},fixed:{st:"fixed",closed:new Date().toISOString()},no:{st:"no",closed:new Date().toISOString()},reopen:{st:"open",closed:null}}[a];
+  try{
+    if(!demo){
+      if(a==="take")await gh(path+"/assignees",t,"POST",{assignees:[me]});
+      if(a==="sev")await gh(path+"/labels",t,"POST",{labels:["严重"]});
+      if(a==="fixed")await gh(path,t,"PATCH",{state:"closed",state_reason:"completed"});
+      if(a==="no")await gh(path,t,"PATCH",{state:"closed",state_reason:"not_planned"});
+      if(a==="reopen")await gh(path,t,"PATCH",{state:"open"});
+    }
+    Object.assign(r,next,{updated:new Date().toISOString()});
+    const word={take:"已经记在你名下，在「我的」里",sev:"已标为严重",fixed:"已关闭，移到「修好了」",no:"已关闭，移到「不修」",reopen:"已重新打开"}[a];
+    if(a!=="sev")opened="";view();toast(word);
+  }catch(e){msg.textContent=e.message}
+}
+function toast(t){let el=$("#toast");if(!el){el=document.createElement("div");el.id="toast";document.body.append(el)}el.textContent=t;el.className="show";clearTimeout(toast.h);toast.h=setTimeout(()=>el.className="",2600)}
+async function load(){
+  try{let items;
+    if(demo){items=(await (await fetch("demo.json")).json()).items;me="你";$("#who").textContent="演示数据　"}
+    else{const t=localStorage.getItem(KEY);if(!t)return login();$("#app").innerHTML='<p class="empty">正在从 GitHub 读取…</p>';items=await fetchAll(t);$("#out").hidden=false}
+    rows=items.filter(i=>!i.pull_request).map(shape).filter(r=>!EXCLUDE.test(r.repo));window.loadedAt=new Date();view();
+  }catch(e){if(/钥匙/.test(e.message))localStorage.removeItem(KEY);login(e.message)}
+}
+$("#out").onclick=()=>{localStorage.removeItem(KEY);login()};
+load();
+</script>
+</body>
+</html>
