@@ -2,7 +2,7 @@
 
 ## Project Scope
 
-`issue-site` hosts the static GitHub Pages issue triage dashboard (`https://issue.saooath.com`) for `SAO-Server` maintainers (`index.html`, `logo.webp`, `CNAME`).
+`issue-site` hosts the static GitHub Pages issue triage dashboard (`https://issue.saooath.com`) for `SAO-Server` maintainers (`index.html`, `app.js`, `style.css`, `logo.webp`, `CNAME`).
 
 ## Branches & Integration
 
@@ -12,5 +12,5 @@
 ## Constraints & Verification
 
 - Pure static site with no build step; keep `CNAME` (`issue.saooath.com`) and local asset references in `index.html` valid.
-- Never commit personal access tokens, credentials, or private player data (browser tokens stay in client `localStorage` only).
+- Never commit personal access tokens, credentials, or private player data (browser tokens stay in client `sessionStorage` by default, or opt-in `localStorage` only).
 - Run `mise run check` from the repository root before merging.

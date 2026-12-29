@@ -1,6 +1,7 @@
 [tools]
 python = "3.12"
+node = "22"
 
 [tasks.check]
-description = "Validate UTF-8 encoding, static site assets, Markdown relative links, and git diff cleanliness"
+description = "Validate UTF-8 encoding, static site assets, JS syntax & tests, Markdown relative links, and git diff cleanliness"
 run = "python -B tools/check_repo.py"
