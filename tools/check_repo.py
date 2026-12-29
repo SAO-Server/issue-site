@@ -1,16 +1,19 @@
-"""Static, link, UTF-8, and git diff checks for issue-site."""
+"""Static, link, JavaScript syntax, unit test, UTF-8, and git diff checks for issue-site."""
 
 from __future__ import annotations
 
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-TEXT_SUFFIXES = {".md", ".html", ".toml", ".yml", ".yaml", ".py"}
+TEXT_SUFFIXES = {".md", ".html", ".toml", ".yml", ".yaml", ".py", ".js", ".css", ".json"}
 TEXT_NAMES = {".editorconfig", ".gitattributes", ".gitignore", "CNAME"}
+JS_MIME_TYPES = {"", "text/javascript", "application/javascript", "module"}
 
 
 def iter_repo_files() -> list[pathlib.Path]:
@@ -57,34 +60,141 @@ def check_static_site() -> list[str]:
         return errors
 
     html = index_html.read_text(encoding="utf-8")
-    if "<html" not in html.lower() or "</html>" not in html.lower():
+    lower = html.lower()
+    if "<html" not in lower or "</html>" not in lower:
         errors.append("index.html: missing <html> root tags")
-    if 'charset="utf-8"' not in html.lower():
+    if 'charset="utf-8"' not in lower:
         errors.append("index.html: missing utf-8 meta charset")
+    if 'http-equiv="content-security-policy"' not in lower:
+        errors.append("index.html: missing Content-Security-Policy meta tag")
 
-    static_html = re.sub(r"<script\b[^>]*>.*?</script>", "", html, flags=re.IGNORECASE | re.DOTALL)
-    for attr, ref in re.findall(r'\b(src|href)="([^"]+)"', static_html):
+    # Strip inline <script>/<style> bodies while preserving tag attributes (e.g. <script src="...">).
+    static_html = re.sub(
+        r"(<(?:script|style)\b[^>]*>).*?(</(?:script|style)>)",
+        r"\1\2",
+        html,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    root_resolved = ROOT.resolve()
+    for attr, ref in re.findall(r'\b(src|href)="([^"]+)"', static_html, flags=re.IGNORECASE):
         if ref.startswith(("http://", "https://", "#", "data:", "mailto:")):
             continue
-        ref_path = (ROOT / urllib.parse.unquote(ref.split("#", 1)[0])).resolve()
+        rel_target = urllib.parse.unquote(urllib.parse.urlsplit(ref).path)
+        if not rel_target:
+            continue
+        ref_path = (ROOT / rel_target).resolve()
+        try:
+            ref_path.relative_to(root_resolved)
+        except ValueError:
+            errors.append(f"index.html: {attr} target escapes repository '{ref}'")
+            continue
         if not ref_path.exists():
             errors.append(f"index.html: missing {attr} target '{ref}'")
     return errors
 
 
+def _node_syntax_check(node_bin: str, js_path: pathlib.Path, label: str) -> str | None:
+    proc = subprocess.run(
+        [node_bin, "--check", str(js_path)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip()
+        return f"{label}: JS syntax check failed:\n{detail}"
+    return None
+
+
+def check_javascript(files: list[pathlib.Path]) -> list[str]:
+    errors: list[str] = []
+    node_bin = shutil.which("node")
+    if not node_bin:
+        return ["node is required in PATH to syntax-check JavaScript"]
+
+    for js_path in [p for p in files if p.suffix.lower() in {".js", ".mjs", ".cjs"}]:
+        rel = js_path.relative_to(ROOT).as_posix()
+        err = _node_syntax_check(node_bin, js_path, rel)
+        if err:
+            errors.append(err)
+        if not rel.startswith("tests/"):
+            code = js_path.read_text(encoding="utf-8")
+            if re.search(r"\b(?:innerHTML|outerHTML|document\.write)\b", code):
+                errors.append(f"{rel}: disallowed unsafe HTML sink (innerHTML/outerHTML/document.write)")
+
+    script_pattern = re.compile(
+        r"<script\b([^>]*)>(.*?)</script>",
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    type_pattern = re.compile(r'\btype\s*=\s*"([^"]*)"', flags=re.IGNORECASE)
+
+    for html_path in [p for p in files if p.suffix.lower() == ".html"]:
+        rel = html_path.relative_to(ROOT).as_posix()
+        html = html_path.read_text(encoding="utf-8")
+        for idx, match in enumerate(script_pattern.finditer(html), start=1):
+            attrs, body = match.group(1), match.group(2)
+            if not body.strip():
+                continue
+            type_match = type_pattern.search(attrs)
+            script_type = type_match.group(1).strip().lower() if type_match else ""
+            if script_type not in JS_MIME_TYPES:
+                continue
+            if re.search(r"\b(?:innerHTML|outerHTML|document\.write)\b", body):
+                errors.append(
+                    f"{rel}: inline <script> #{idx} uses disallowed unsafe HTML sink"
+                )
+            suffix = ".mjs" if script_type == "module" else ".js"
+            with tempfile.NamedTemporaryFile("w", suffix=suffix, encoding="utf-8", delete=False) as tmp:
+                tmp.write(body)
+                tmp_path = pathlib.Path(tmp.name)
+            try:
+                err = _node_syntax_check(node_bin, tmp_path, f"{rel} <script> #{idx}")
+                if err:
+                    errors.append(err)
+            finally:
+                tmp_path.unlink(missing_ok=True)
+    return errors
+
+
+def run_js_tests(files: list[pathlib.Path]) -> list[str]:
+    test_files = sorted(
+        p for p in files if p.parent.name == "tests" and p.name.endswith(".test.js")
+    )
+    if not test_files:
+        return []
+    node_bin = shutil.which("node")
+    if not node_bin:
+        return ["node is required in PATH to run JavaScript tests"]
+    proc = subprocess.run(
+        [node_bin, "--test", *[str(p) for p in test_files]],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if proc.returncode != 0:
+        detail = (proc.stdout + "\n" + proc.stderr).strip()
+        return [f"node --test failed:\n{detail}"]
+    return []
+
+
 def check_markdown_links(files: list[pathlib.Path]) -> list[str]:
     errors: list[str] = []
+    root_resolved = ROOT.resolve()
     for md_path in [p for p in files if p.suffix.lower() == ".md"]:
         rel_src = md_path.relative_to(ROOT).as_posix()
         for lineno, line in enumerate(md_path.read_text(encoding="utf-8").splitlines(), start=1):
-            for match in re.finditer(r"(?<!!)\[([^\]]+)\]\(([^)]+)\)", line):
-                target = match.group(2).strip()
+            cleaned = re.sub(r"`[^`]*`", "", line)
+            for match in re.finditer(r"!?\[([^\]]+)\]\(([^)]+)\)", cleaned):
+                target = match.group(2).strip().strip("<>")
                 if not target or target.startswith(("http://", "https://", "mailto:", "#")):
                     continue
-                target_path = urllib.parse.unquote(target.partition("#")[0])
+                target_path = urllib.parse.unquote(urllib.parse.urlsplit(target).path)
+                if not target_path:
+                    continue
                 resolved = (md_path.parent / target_path).resolve()
                 try:
-                    resolved.relative_to(ROOT.resolve())
+                    resolved.relative_to(root_resolved)
                 except ValueError:
                     errors.append(f"{rel_src}:{lineno}: link escapes repository ({target})")
                     continue
@@ -106,13 +216,17 @@ def main() -> int:
     files = iter_repo_files()
     errors = check_text_files(files)
     errors.extend(check_static_site())
+    errors.extend(check_javascript(files))
+    errors.extend(run_js_tests(files))
     errors.extend(check_markdown_links(files))
     errors.extend(check_git_diff())
     if errors:
         for err in errors:
             print(f"[FAIL] {err}", file=sys.stderr)
         return 1
-    print(f"[OK] Checked {len(files)} files, static assets, Markdown links, and git diff --check.")
+    print(
+        f"[OK] Checked {len(files)} files, static assets, JS syntax, JS tests, Markdown links, and git diff --check."
+    )
     return 0
 
 

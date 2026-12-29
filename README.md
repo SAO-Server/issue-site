@@ -13,7 +13,7 @@
 
 ## 管理员第一次使用
 
-GitHub 新建细粒度令牌：Resource owner 选 SAO-Server，All repositories，权限给 Issues: Read and write（只看就选 Read-only）。粘贴进页面即可，令牌只存在本机浏览器。展开一条后可以直接：我来修（指派给自己）、标为严重（加「严重」标签）、修好了 / 不修（关闭）、重新打开。
+GitHub 新建细粒度令牌：Resource owner 选 SAO-Server，All repositories，权限给 Issues: Read and write（只看就选 Read-only）。粘贴进页面即可，令牌默认仅保存在当前标签页会话（`sessionStorage`，关闭即清除），也可按需勾选「在这台电脑记住令牌」保存到 `localStorage`。展开一条后可以直接：我来修（指派给自己）、标为严重（加「严重」标签）、修好了 / 不修（关闭）、重新打开。
 
 ## 页面规则
 
