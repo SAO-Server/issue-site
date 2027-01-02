@@ -7,6 +7,8 @@ const {
   DEMO_ITEMS,
   GhError,
   parseSeverity,
+  parseSeverityFilter,
+  replacePriorityLabels,
   safeUrl,
   shape,
   sortIssues,
@@ -493,8 +495,16 @@ test("?demo mode loads offline without fetch and renders P0/P1/P2 badges", async
 
   assert.equal(fetchCalled, false);
   assert.equal(env.controller.getState().rows.length, DEMO_ITEMS.length);
-  const badges = env.document.querySelectorAll(".sev").map((n) => n.textContent);
-  assert.deepEqual(badges, ["严重", "一般", "轻微"]);
+  const badgeNodes = env.document.querySelectorAll(".sev");
+  assert.deepEqual(
+    badgeNodes.map((n) => n.textContent),
+    ["P0 严重", "P0 严重", "P1 一般", "P2 轻微"]
+  );
+  assert.deepEqual(
+    badgeNodes.map((n) => n.dataset.sev),
+    ["P0", "P0", "P1", "P2"]
+  );
+  assert.ok(badgeNodes[3].className.split(/\s+/).includes("p2"));
 });
 
 test("safeUrl rejects javascript: and non-GitHub URLs and untrusted data renders safely", async () => {
@@ -580,4 +590,152 @@ test("refresh 403 rate-limit keeps existing dashboard & token; act() 401 clears 
   await env.controller.act("fixed", row);
   assert.equal(env.sessionStorage.getItem(KEY), null);
   assert.ok(env.document.querySelector("#tk"));
+});
+
+test("parseSeverityFilter and replacePriorityLabels normalize P0/P1/P2 cleanly", () => {
+  assert.equal(parseSeverityFilter(""), null);
+  assert.equal(parseSeverityFilter("3"), 3);
+  assert.equal(parseSeverityFilter("P0"), 3);
+  assert.equal(parseSeverityFilter("2"), 2);
+  assert.equal(parseSeverityFilter("p1"), 2);
+  assert.equal(parseSeverityFilter("1"), 1);
+  assert.equal(parseSeverityFilter("P2"), 1);
+  assert.equal(parseSeverityFilter("0"), 0);
+  assert.equal(parseSeverityFilter("unknown"), null);
+
+  assert.deepEqual(replacePriorityLabels(["bug", "P1", "严重", "ui"], 1), ["bug", "ui", "P2"]);
+  assert.deepEqual(replacePriorityLabels(["P2", "bug"], 3), ["bug", "P0"]);
+  assert.deepEqual(replacePriorityLabels(["bug", "P2", "轻微"], 0), ["bug"]);
+  assert.deepEqual(replacePriorityLabels(["Bug", "bug", "P0"], 2), ["Bug", "P1"]);
+});
+
+test("priority filter (#sev) filters P0, P1, P2, and ungraded issues in demo mode", async () => {
+  const { document, controller } = setupEnv({ search: "?demo" });
+  await controller.init();
+
+  const sevSelect = document.querySelector("#sev");
+  assert.ok(sevSelect);
+  assert.equal(sevSelect.getAttribute("aria-label"), "按优先级筛选");
+
+  // Filter to P2 (value "1")
+  sevSelect.value = "1";
+  sevSelect.dispatchEvent("change");
+  assert.equal(controller.getState().sev, "1");
+  let items = document.querySelectorAll("#list li");
+  assert.equal(items.length, 1);
+  assert.equal(items[0].dataset.id, "sao-mod-pack-ui#77");
+  assert.equal(items[0].querySelector(".sev").dataset.sev, "P2");
+
+  // Filter to ungraded (value "0")
+  sevSelect.value = "0";
+  sevSelect.dispatchEvent("change");
+  items = document.querySelectorAll("#list li");
+  assert.equal(items.length, 1);
+  assert.equal(items[0].dataset.id, "feedback-inbox#22");
+  assert.equal(items[0].querySelector(".sev"), null);
+
+  // Filter to P0 (value "3")
+  sevSelect.value = "3";
+  sevSelect.dispatchEvent("change");
+  items = document.querySelectorAll("#list li");
+  assert.equal(items.length, 2);
+  assert.ok(items.every((li) => li.querySelector(".sev")?.dataset.sev === "P0"));
+
+  // Reset to all priorities
+  sevSelect.value = "";
+  sevSelect.dispatchEvent("change");
+  assert.equal(document.querySelectorAll("#list li").length, 5);
+});
+
+test("priority submission selector (#sev-pick) sets P2 via PUT /labels and preserves non-priority labels", async () => {
+  const putBodies = [];
+  const env = setupEnv({
+    fetchImpl: async (url, init) => {
+      if (url.endsWith("/user")) return makeResponse(200, { login: "alice" });
+      if (url.includes("/search/issues")) {
+        return makeResponse(200, {
+          items: [
+            {
+              ...DEMO_ITEMS[1],
+              labels: [{ name: "bug" }, { name: "P1" }, { name: "一般" }],
+            },
+          ],
+        });
+      }
+      if (init.method === "PUT" && url.endsWith("/labels")) {
+        const parsed = JSON.parse(init.body);
+        putBodies.push({ url, body: parsed });
+        return makeResponse(
+          200,
+          parsed.labels.map((name) => ({ name }))
+        );
+      }
+      return makeResponse(200, {});
+    },
+  });
+
+  env.sessionStorage.setItem(KEY, "ghp_write");
+  await env.controller.init();
+
+  // Expand the issue via keyboard Enter
+  const rowEl = env.document.querySelector(".row");
+  assert.equal(rowEl.getAttribute("role"), "button");
+  assert.equal(rowEl.getAttribute("tabindex"), "0");
+  assert.equal(rowEl.getAttribute("aria-expanded"), "false");
+  let prevented = false;
+  rowEl.dispatchEvent("keydown", { key: "Enter", preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(env.document.querySelector(".row").getAttribute("aria-expanded"), "true");
+
+  // Priority selector defaults to current severity (2 = P1), switch to 1 = P2 and submit
+  const sevPick = env.document.querySelector("#sev-pick");
+  assert.ok(sevPick);
+  assert.equal(sevPick.value, "2");
+  sevPick.value = "1";
+
+  const applyBtn = env.document.querySelectorAll(".acts button").find((b) => b.dataset.a === "priority");
+  assert.ok(applyBtn);
+  applyBtn.click();
+  await new Promise((r) => setImmediate(r));
+
+  assert.equal(putBodies.length, 1);
+  assert.ok(putBodies[0].url.endsWith("/repos/SAO-Server/sao-mod-combat/issues/241/labels"));
+  assert.deepEqual(putBodies[0].body, { labels: ["bug", "P2"] });
+
+  const updatedRow = env.controller.getState().rows[0];
+  assert.equal(updatedRow.sev, 1);
+  assert.deepEqual(updatedRow.labels, ["bug", "P2"]);
+  assert.equal(env.document.querySelector(".sev").dataset.sev, "P2");
+  assert.ok(env.document.querySelector("#toast").textContent.includes("P2 轻微"));
+  assert.equal(env.document.querySelector("#toast").getAttribute("role"), "status");
+  assert.equal(env.document.querySelector("#toast").getAttribute("aria-live"), "polite");
+});
+
+test("all external target=_blank links enforce rel='noopener noreferrer'", async () => {
+  // Login screen link
+  const loginEnv = setupEnv();
+  await loginEnv.controller.init();
+  const loginLinks = loginEnv.document.querySelectorAll("a");
+  assert.ok(loginLinks.length >= 1);
+  for (const a of loginLinks) {
+    if (a.getAttribute("target") === "_blank") {
+      const tokens = (a.getAttribute("rel") || "").split(/\s+/);
+      assert.ok(tokens.includes("noopener"));
+      assert.ok(tokens.includes("noreferrer"));
+    }
+  }
+
+  // Expanded issue GitHub link
+  const demoEnv = setupEnv({ search: "?demo" });
+  await demoEnv.controller.init();
+  demoEnv.document.querySelector(".row").click();
+  const issueLinks = demoEnv.document.querySelectorAll("a");
+  assert.ok(issueLinks.length >= 1);
+  for (const a of issueLinks) {
+    if (a.getAttribute("target") === "_blank") {
+      const tokens = (a.getAttribute("rel") || "").split(/\s+/);
+      assert.ok(tokens.includes("noopener"));
+      assert.ok(tokens.includes("noreferrer"));
+    }
+  }
 });

@@ -67,6 +67,22 @@ def check_static_site() -> list[str]:
         errors.append("index.html: missing utf-8 meta charset")
     if 'http-equiv="content-security-policy"' not in lower:
         errors.append("index.html: missing Content-Security-Policy meta tag")
+    else:
+        csp_match = re.search(
+            r'<meta\b[^>]*http-equiv="Content-Security-Policy"[^>]*content="([^"]+)"',
+            html,
+            flags=re.IGNORECASE,
+        )
+        if not csp_match:
+            errors.append("index.html: could not parse Content-Security-Policy content attribute")
+        else:
+            csp = csp_match.group(1)
+            for required in ("default-src 'none'", "script-src 'self'", "base-uri 'none'", "form-action 'none'"):
+                if required not in csp:
+                    errors.append(f"index.html: CSP missing required directive '{required}'")
+            for forbidden in ("'unsafe-inline'", "'unsafe-eval'"):
+                if forbidden in csp:
+                    errors.append(f"index.html: CSP must not allow {forbidden}")
 
     # Strip inline <script>/<style> bodies while preserving tag attributes (e.g. <script src="...">).
     static_html = re.sub(
@@ -75,6 +91,14 @@ def check_static_site() -> list[str]:
         html,
         flags=re.IGNORECASE | re.DOTALL,
     )
+    if re.search(r'\bon[a-z]+\s*=', static_html, flags=re.IGNORECASE):
+        errors.append("index.html: inline event handler attributes (on*=) are disallowed under strict CSP")
+    for tag in re.findall(r"<a\b[^>]*>", static_html, flags=re.IGNORECASE):
+        if re.search(r'\btarget\s*=\s*"_blank"', tag, flags=re.IGNORECASE):
+            rel_match = re.search(r'\brel\s*=\s*"([^"]*)"', tag, flags=re.IGNORECASE)
+            tokens = set(rel_match.group(1).lower().split()) if rel_match else set()
+            if not {"noopener", "noreferrer"}.issubset(tokens):
+                errors.append(f"index.html: target=_blank link missing rel='noopener noreferrer': {tag}")
     root_resolved = ROOT.resolve()
     for attr, ref in re.findall(r'\b(src|href)="([^"]+)"', static_html, flags=re.IGNORECASE):
         if ref.startswith(("http://", "https://", "#", "data:", "mailto:")):
@@ -121,6 +145,14 @@ def check_javascript(files: list[pathlib.Path]) -> list[str]:
             code = js_path.read_text(encoding="utf-8")
             if re.search(r"\b(?:innerHTML|outerHTML|document\.write)\b", code):
                 errors.append(f"{rel}: disallowed unsafe HTML sink (innerHTML/outerHTML/document.write)")
+            for match in re.finditer(r'target\s*:\s*["\']_blank["\']', code):
+                window = code[max(0, match.start() - 120) : min(len(code), match.end() + 120)]
+                rel_match = re.search(r'rel\s*:\s*["\']([^"\']+)["\']', window)
+                tokens = set(rel_match.group(1).lower().split()) if rel_match else set()
+                if not {"noopener", "noreferrer"}.issubset(tokens):
+                    errors.append(
+                        f"{rel}: target: '_blank' must specify rel: 'noopener noreferrer'"
+                    )
 
     script_pattern = re.compile(
         r"<script\b([^>]*)>(.*?)</script>",
