@@ -21,10 +21,27 @@ const AREA = {
 };
 
 const SEV_META = {
-  3: { label: "严重", cls: "sev" },
-  2: { label: "一般", cls: "sev mid" },
-  1: { label: "轻微", cls: "sev low" },
+  3: { code: "P0", label: "P0 严重", shortLabel: "严重", cls: "sev p0" },
+  2: { code: "P1", label: "P1 一般", shortLabel: "一般", cls: "sev p1 mid" },
+  1: { code: "P2", label: "P2 轻微", shortLabel: "轻微", cls: "sev p2 low" },
 };
+
+const SEV_LABEL_RE = /^(p0|p1|p2|严重|一般|较急|轻微)$/i;
+
+const SEV_FILTER_OPTIONS = [
+  ["", "全部优先级"],
+  ["3", "P0 严重"],
+  ["2", "P1 一般"],
+  ["1", "P2 轻微"],
+  ["0", "未分级"],
+];
+
+const SEV_PICK_OPTIONS = [
+  ["3", "P0 严重"],
+  ["2", "P1 一般"],
+  ["1", "P2 轻微"],
+  ["0", "未分级"],
+];
 
 const DEMO_ITEMS = [
   {
@@ -69,6 +86,36 @@ const DEMO_ITEMS = [
     assignee: null,
     created_at: "2026-04-10T09:30:00Z",
     updated_at: "2026-04-10T09:30:00Z",
+    closed_at: null,
+    reactions: { "+1": 0 },
+  },
+  {
+    repository_url: "https://api.github.com/repos/SAO-Server/sao-mod-encounters",
+    number: 31,
+    html_url: "https://github.com/SAO-Server/sao-mod-encounters/issues/31",
+    title: "[反馈] 守层 Boss 阶段切换时偶发全员掉线",
+    body: "<!-- qq-support-feedback: 9105 --><!-- reports: 3 -->\n来源：阿尔戈\n    第一层 Boss 血量降到 30% 触发转场动画时，队伍内 3 名玩家同时断开连接。",
+    labels: [{ name: "P0" }],
+    state: "open",
+    state_reason: null,
+    assignee: null,
+    created_at: "2026-04-12T07:40:00Z",
+    updated_at: "2026-04-12T08:05:00Z",
+    closed_at: null,
+    reactions: { "+1": 2 },
+  },
+  {
+    repository_url: "https://api.github.com/repos/SAO-Server/feedback-inbox",
+    number: 22,
+    html_url: "https://github.com/SAO-Server/feedback-inbox/issues/22",
+    title: "[反馈] 城镇公告牌字体在低分辨率下偏小",
+    body: "来源：大肥鱼\n    希望适当加大新手村公告牌文字字号，方便远距离阅读。",
+    labels: [],
+    state: "open",
+    state_reason: null,
+    assignee: null,
+    created_at: "2026-04-09T18:10:00Z",
+    updated_at: "2026-04-09T18:10:00Z",
     closed_at: null,
     reactions: { "+1": 0 },
   },
@@ -161,6 +208,35 @@ function parseSeverity(labels) {
     }
   }
   return sev;
+}
+
+function parseSeverityFilter(value) {
+  if (value === "" || value === null || value === undefined) return null;
+  const raw = String(value).trim();
+  if (!raw) return null;
+  if (raw === "3" || /^(p0|严重)$/i.test(raw)) return 3;
+  if (raw === "2" || /^(p1|一般|较急)$/i.test(raw)) return 2;
+  if (raw === "1" || /^(p2|轻微)$/i.test(raw)) return 1;
+  if (raw === "0" || raw === "none") return 0;
+  return null;
+}
+
+function replacePriorityLabels(labels, targetSev) {
+  const seen = new Set();
+  const kept = [];
+  for (const raw of labels || []) {
+    const name = String(typeof raw === "string" ? raw : raw?.name || "").trim();
+    if (!name || SEV_LABEL_RE.test(name)) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push(name);
+  }
+  const meta = SEV_META[Number(targetSev)];
+  if (meta) {
+    kept.push(meta.code);
+  }
+  return kept;
 }
 
 function safeUrl(url) {
@@ -259,17 +335,19 @@ function computeAreas(rows, showDev) {
   );
 }
 
-function filterIssues(rows, { showDev = false, area = "", q = "" } = {}) {
+function filterIssues(rows, { showDev = false, area = "", sev = "", q = "" } = {}) {
   const areas = computeAreas(rows, showDev);
   const effectiveArea = area && areas.includes(area) ? area : "";
+  const effectiveSev = parseSeverityFilter(sev);
   const needle = String(q || "").toLowerCase();
   const pool = rows.filter(
     (r) =>
       (showDev || r.fb) &&
       (!effectiveArea || r.area === effectiveArea) &&
+      (effectiveSev === null || r.sev === effectiveSev) &&
       (!needle || (r.title + " " + r.text + " " + r.num).toLowerCase().includes(needle))
   );
-  return { areas, effectiveArea, pool };
+  return { areas, effectiveArea, effectiveSev, pool };
 }
 
 async function gh(path, token, method = "GET", body, fetchImpl = fetch) {
@@ -366,6 +444,7 @@ function createController({ window, document, fetch: fetchImpl, sessionStorage, 
   let tab = "todo";
   let q = "";
   let area = "";
+  let sev = "";
   let showDev = false;
   let opened = "";
   let loadedAt = null;
@@ -395,7 +474,7 @@ function createController({ window, document, fetch: fetchImpl, sessionStorage, 
           for (const [dk, dv] of Object.entries(v)) node.dataset[dk] = dv;
         } else if (k.startsWith("on") && typeof v === "function") {
           node.addEventListener(k.slice(2).toLowerCase(), v);
-        } else if (k === "hidden" || k === "disabled" || k === "checked") {
+        } else if (k === "hidden" || k === "disabled" || k === "checked" || k === "selected") {
           node[k] = Boolean(v);
         } else if (k === "spellcheck") {
           node.spellcheck = Boolean(v);
@@ -448,13 +527,13 @@ function createController({ window, document, fetch: fetchImpl, sessionStorage, 
   }
 
   function hasShell() {
-    return Boolean($("#list") && $("#q") && $("#area"));
+    return Boolean($("#list") && $("#q") && $("#area") && $("#sev"));
   }
 
   function toast(text) {
     let node = $("#toast");
     if (!node) {
-      node = el("div", { id: "toast" });
+      node = el("div", { id: "toast", role: "status", "aria-live": "polite" });
       document.body.appendChild(node);
     }
     node.textContent = text;
@@ -477,6 +556,7 @@ function createController({ window, document, fetch: fetchImpl, sessionStorage, 
       id: "tk",
       type: "password",
       placeholder: "粘贴到这里",
+      "aria-label": "GitHub 个人访问令牌",
       autocomplete: "off",
       spellcheck: false,
     });
@@ -601,11 +681,20 @@ function createController({ window, document, fetch: fetchImpl, sessionStorage, 
       type: "search",
       id: "q",
       placeholder: "搜问题，比如：传送石",
+      "aria-label": "搜索问题",
       value: q,
     });
-    const areaSelect = el("select", { id: "area" });
+    const areaSelect = el("select", { id: "area", "aria-label": "按模块筛选" });
+    const sevSelect = el(
+      "select",
+      { id: "sev", "aria-label": "按优先级筛选" },
+      ...SEV_FILTER_OPTIONS.map(([val, text]) =>
+        el("option", { value: val, selected: sev === val, textContent: text })
+      )
+    );
+    sevSelect.value = sev;
     const reBtn = el("button", { id: "re", type: "button", textContent: "刷新" });
-    const toolEl = el("div", { className: "tool" }, qInput, areaSelect, reBtn);
+    const toolEl = el("div", { className: "tool" }, qInput, areaSelect, sevSelect, reBtn);
     const listEl = el("ul", { id: "list" });
     const loadedEl = el("span", { id: "loaded" });
     const devBtn = el("button", { id: "dev", type: "button" });
@@ -626,6 +715,10 @@ function createController({ window, document, fetch: fetchImpl, sessionStorage, 
     });
     areaSelect.addEventListener("change", (e) => {
       area = e.target.value;
+      view();
+    });
+    sevSelect.addEventListener("change", (e) => {
+      sev = e.target.value;
       view();
     });
     reBtn.addEventListener("click", () => {
@@ -670,7 +763,13 @@ function createController({ window, document, fetch: fetchImpl, sessionStorage, 
     const titleEl = el(
       "div",
       { className: "title" },
-      sevMeta ? el("span", { className: sevMeta.cls, textContent: sevMeta.label }) : null,
+      sevMeta
+        ? el("span", {
+            className: sevMeta.cls,
+            dataset: { sev: sevMeta.code },
+            textContent: sevMeta.label,
+          })
+        : null,
       r.title
     );
     const mainEl = el(
@@ -688,13 +787,23 @@ function createController({ window, document, fetch: fetchImpl, sessionStorage, 
     sideChildren.push(when);
     const sideEl = el("div", { className: "side" }, ...sideChildren);
 
+    const toggleRow = () => {
+      opened = opened === r.id ? "" : r.id;
+      view();
+    };
     const rowEl = el(
       "div",
       {
         className: "row",
-        onClick: () => {
-          opened = opened === r.id ? "" : r.id;
-          view();
+        role: "button",
+        tabindex: "0",
+        "aria-expanded": String(isOpen),
+        onClick: toggleRow,
+        onKeydown: (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            if (typeof e.preventDefault === "function") e.preventDefault();
+            toggleRow();
+          }
         },
       },
       mainEl,
@@ -704,23 +813,41 @@ function createController({ window, document, fetch: fetchImpl, sessionStorage, 
     const liChildren = [rowEl];
     if (isOpen) {
       const actNodes = [];
-      const makeActBtn = (action, label, extraClass) =>
+      const makeActBtn = (action, label, extraClass, onClickOverride) =>
         el("button", {
           type: "button",
           className: extraClass || "",
           disabled: acting,
           dataset: { a: action },
           textContent: label,
-          onClick: () => act(action, r),
+          onClick: onClickOverride || (() => act(action, r)),
         });
 
       if (r.st === "open") {
         if (!r.assignee || r.assignee !== me) {
           actNodes.push(makeActBtn("take", "我来修"));
         }
-        if (r.sev < 3) {
-          actNodes.push(makeActBtn("sev", "标为严重", "bad"));
-        }
+        const sevPick = el(
+          "select",
+          {
+            id: "sev-pick",
+            className: "sev-select",
+            disabled: acting,
+            "aria-label": "设置优先级",
+          },
+          ...SEV_PICK_OPTIONS.map(([val, text]) =>
+            el("option", { value: val, selected: String(r.sev) === val, textContent: text })
+          )
+        );
+        sevPick.value = String(r.sev);
+        actNodes.push(
+          el(
+            "span",
+            { className: "sev-group" },
+            sevPick,
+            makeActBtn("priority", "应用优先级", "", () => act("priority", r, Number(sevPick.value)))
+          )
+        );
         actNodes.push(makeActBtn("fixed", "修好了"));
         actNodes.push(makeActBtn("no", "不修"));
       } else {
@@ -766,9 +893,11 @@ function createController({ window, document, fetch: fetchImpl, sessionStorage, 
   function view() {
     ensureShell();
 
-    const { areas, effectiveArea, pool } = filterIssues(rows, { showDev, area, q });
+    const { areas, effectiveArea, pool } = filterIssues(rows, { showDev, area, sev, q });
     area = effectiveArea;
     syncAreaSelect(areas);
+    const sevSelect = $("#sev");
+    if (sevSelect) sevSelect.value = sev;
 
     const currentTab = TABS.find((t) => t[0] === tab) || TABS[0];
     const list = sortIssues(pool.filter(currentTab[2]), tab);
@@ -808,7 +937,7 @@ function createController({ window, document, fetch: fetchImpl, sessionStorage, 
       listEl.replaceChildren(...list.map(buildIssueItem));
     } else {
       const emptyText =
-        q || area
+        q || area || sev !== ""
           ? "没找到。换个词试试。"
           : tab === "todo"
             ? "没有没人管的问题。"
@@ -855,20 +984,32 @@ function createController({ window, document, fetch: fetchImpl, sessionStorage, 
     document.querySelectorAll(".acts button").forEach((btn) => {
       btn.disabled = disabled;
     });
+    document.querySelectorAll(".acts select").forEach((sel) => {
+      sel.disabled = disabled;
+    });
   }
 
-  async function act(a, r) {
+  async function act(a, r, targetSev) {
     if (acting || !r) return;
     const nowIso = new Date().toISOString();
     const nextMap = {
       take: { assignee: me || "你" },
       sev: { sev: 3 },
+      priority: {},
       fixed: { st: "fixed", closed: nowIso },
       no: { st: "no", closed: nowIso },
       reopen: { st: "open", closed: null },
     };
     const next = nextMap[a];
     if (!next) return;
+
+    let normalizedSev = null;
+    let nextLabels = null;
+    if (a === "priority") {
+      normalizedSev = parseSeverityFilter(targetSev);
+      if (normalizedSev === null) return;
+      nextLabels = replacePriorityLabels(r.labels, normalizedSev);
+    }
 
     const token = demo ? "" : getToken();
     if (!demo && !token) {
@@ -902,6 +1043,8 @@ function createController({ window, document, fetch: fetchImpl, sessionStorage, 
           }
         } else if (a === "sev") {
           await gh(path + "/labels", token, "POST", { labels: ["严重"] }, fetchImpl);
+        } else if (a === "priority") {
+          await gh(path + "/labels", token, "PUT", { labels: nextLabels }, fetchImpl);
         } else if (a === "fixed") {
           await gh(path, token, "PATCH", { state: "closed", state_reason: "completed" }, fetchImpl);
         } else if (a === "no") {
@@ -920,19 +1063,24 @@ function createController({ window, document, fetch: fetchImpl, sessionStorage, 
       if (a === "sev") {
         r.sev = 3;
         if (!r.labels.includes("严重")) r.labels = [...r.labels, "严重"];
+      } else if (a === "priority") {
+        r.labels = nextLabels;
+        r.sev = parseSeverity(nextLabels);
       } else {
         Object.assign(r, next);
       }
       r.updated = new Date().toISOString();
 
+      const priorityLabel = SEV_META[normalizedSev]?.label || "未分级";
       const words = {
         take: "已经记在你名下，在「我的」里",
         sev: "已标为严重",
+        priority: normalizedSev ? `已设为 ${priorityLabel}` : "已清除优先级",
         fixed: "已关闭，移到「修好了」",
         no: "已关闭，移到「不修」",
         reopen: "已重新打开",
       };
-      if (a !== "sev") opened = "";
+      if (a !== "sev" && a !== "priority") opened = "";
       acting = false;
       view();
       toast(words[a]);
@@ -1022,6 +1170,7 @@ function createController({ window, document, fetch: fetchImpl, sessionStorage, 
     tab = "todo";
     q = "";
     area = "";
+    sev = "";
     showDev = false;
     opened = "";
     loadedAt = null;
@@ -1047,6 +1196,7 @@ function createController({ window, document, fetch: fetchImpl, sessionStorage, 
       tab,
       q,
       area,
+      sev,
       showDev,
       opened,
       composing,
@@ -1060,6 +1210,7 @@ function createController({ window, document, fetch: fetchImpl, sessionStorage, 
       if ("tab" in patch) tab = patch.tab;
       if ("q" in patch) q = patch.q;
       if ("area" in patch) area = patch.area;
+      if ("sev" in patch) sev = patch.sev;
       if ("showDev" in patch) showDev = patch.showDev;
       if ("opened" in patch) opened = patch.opened;
     },
@@ -1073,9 +1224,13 @@ const exported = {
   KEY,
   AREA,
   SEV_META,
+  SEV_FILTER_OPTIONS,
+  SEV_PICK_OPTIONS,
   DEMO_ITEMS,
   GhError,
   parseSeverity,
+  parseSeverityFilter,
+  replacePriorityLabels,
   safeUrl,
   shape,
   sortIssues,

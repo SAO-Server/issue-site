@@ -1,7 +1,7 @@
 :root {
   --ink: #1f2328;
   --ink2: #59636e;
-  --ink3: #8a929b;
+  --ink3: #636c76;
   --bg: #fff;
   --alt: #f6f8fa;
   --rule: #d1d9e0;
@@ -10,6 +10,7 @@
   --link: #0969da;
   --bad: #cf222e;
   --warn: #9a6700;
+  --p2: #0969da;
   --ok: #1a7f37;
 }
 * { box-sizing: border-box; }
@@ -34,8 +35,9 @@ header {
 header img { height: 62px; width: auto; }
 header .name { font-size: 15px; color: #e8eef8; font-weight: 600; }
 header .sp { flex: 1; }
-header button { all: unset; cursor: pointer; color: #9fb0cc; font-size: 12px; }
+header button { all: unset; cursor: pointer; color: #9fb0cc; font-size: 12px; border-radius: 3px; }
 header button:hover { color: #fff; }
+header button:focus-visible { outline: 2px solid #79c0ff; outline-offset: 2px; }
 .wrap { max-width: 960px; margin: 0 auto; padding: 16px 20px 50px; }
 .tabs {
   display: flex;
@@ -71,9 +73,22 @@ header button:hover { color: #fff; }
   height: 34px;
   background: #fff;
 }
-.tool input { flex: 1; min-width: 0; }
+.tool input { flex: 1; min-width: 140px; }
 .tool button { background: var(--alt); cursor: pointer; }
 .tool button:disabled { opacity: 0.6; cursor: not-allowed; }
+a:focus-visible,
+.row:focus-visible,
+.tool input:focus-visible,
+.tool select:focus-visible,
+.tool button:focus-visible,
+.acts button:focus-visible,
+.acts select:focus-visible,
+.foot button:focus-visible,
+.login input:focus-visible,
+.login button:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
 ul {
   list-style: none;
   margin: 0;
@@ -104,8 +119,9 @@ ul > li:last-child { border-bottom: 0; }
   margin-right: 6px;
   vertical-align: 1px;
 }
-.sev.mid { background: var(--warn); }
-.sev.low { background: var(--ink2); }
+.sev.p0 { background: var(--bad); }
+.sev.p1, .sev.mid { background: var(--warn); }
+.sev.p2, .sev.low { background: var(--p2); }
 .peek {
   color: var(--ink3);
   font-size: 13px;
@@ -134,6 +150,23 @@ ul > li:last-child { border-bottom: 0; }
 .more .facts { color: var(--ink2); font-size: 13px; margin-bottom: 10px; }
 .more .facts span { margin-right: 14px; }
 .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.acts .sev-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.acts select {
+  font: inherit;
+  font-size: 13px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+}
+.acts select:disabled { opacity: 0.55; cursor: not-allowed; }
 .acts button {
   font: inherit;
   font-size: 13px;
@@ -226,5 +259,6 @@ ul > li:last-child { border-bottom: 0; }
   .row { flex-direction: column; gap: 2px; }
   .main { width: 100%; }
   .side { text-align: left; }
-  .tool select { max-width: 120px; }
+  .tool { flex-wrap: wrap; }
+  .tool select { max-width: 140px; }
 }
